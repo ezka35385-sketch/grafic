@@ -13,7 +13,7 @@ header{display:flex;justify-content:space-between;align-items:center}
 h1{margin:0;font-size:24px}
 .ib{background:none;border:0;color:var(--fg);font-size:26px;padding:4px 8px}
 .big{margin:18px 0;padding:18px;border:0;border-radius:14px;background:var(--btn);color:#fff;font-size:18px;font-weight:700;width:100%}
-.big:active{opacity:.85}
+.big:active{opacity:.85}.big:disabled{opacity:.35}
 #card,.panel{flex:1;background:var(--card);border-radius:16px;padding:20px}
 #card{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
 .status{font-size:26px;font-weight:800;white-space:pre-line;margin-bottom:8px}
@@ -25,7 +25,13 @@ h1{margin:0;font-size:24px}
 .on{color:var(--on)}.off{color:var(--off)}.maybe{color:var(--maybe)}.sub{color:var(--sub)}
 label{display:block;font-size:13px;color:var(--sub);margin:14px 0 6px}
 input{width:100%;padding:14px;border:0;border-radius:10px;background:var(--inp);color:var(--fg);font-size:16px}
-.hint{font-size:12px;color:var(--sub);margin-top:14px;line-height:1.4}
+input:disabled{opacity:.4}
+.hint{font-size:12px;color:var(--sub);margin-top:8px;line-height:1.4;white-space:pre-wrap;word-break:break-word}
+.sug{max-height:210px;overflow:auto;margin-top:6px;border-radius:10px;background:var(--inp)}
+.sug:empty{display:none}
+.sug .it{padding:13px 14px;border-bottom:1px solid rgba(128,128,128,.2);font-size:15px}
+.sug .it:active{background:var(--btn);color:#fff}
+.sug .hint{padding:10px 14px;margin:0}
 </style></head><body>
 
 <div id="main" class="hidden" style="flex:1;display:flex;flex-direction:column">
@@ -38,12 +44,18 @@ input{width:100%;padding:14px;border:0;border-radius:10px;background:var(--inp);
   <header><h1>grafic</h1><button class="ib" id="theme2">&#9680;</button></header>
   <div class="panel" style="margin-top:18px">
     <div style="font-size:18px;font-weight:700">Твой адрес</div>
-    <div class="hint">Вводится один раз и дальше нигде не показывается. Пиши так, как на сайте ДТЕК (dtek-oem.com.ua → «Графіки відключень»).</div>
-    <label>Населённый пункт</label><input id="city" placeholder="с. Піщана" autocomplete="off">
-    <label>Улица</label><input id="street" placeholder="пров. Кооперативний" autocomplete="off">
-    <label>Номер дома</label><input id="house" placeholder="14" autocomplete="off">
+    <div class="hint">Выбери из подсказок, как на сайте ДТЕК. Делается один раз, дальше адрес нигде не показывается.</div>
+    <label>Населённый пункт</label>
+    <input id="city" placeholder="начни вводить, например Піщ" autocomplete="off">
+    <div class="sug" id="sCity"></div>
+    <label>Улица</label>
+    <input id="street" placeholder="сначала выбери населённый пункт" autocomplete="off" disabled>
+    <div class="sug" id="sStreet"></div>
+    <label>Номер дома</label>
+    <input id="house" placeholder="сначала выбери улицу" autocomplete="off" disabled>
+    <div class="sug" id="sHouse"></div>
   </div>
-  <button class="big" id="save">Сохранить</button>
+  <button class="big" id="save" disabled>Сохранить</button>
 </div>
 
 <script>
@@ -52,25 +64,118 @@ const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},se
 root.dataset.theme=store.get('theme')||'dark';
 function toggleTheme(){root.dataset.theme=root.dataset.theme==='dark'?'light':'dark';store.set('theme',root.dataset.theme)}
 $('theme').onclick=toggleTheme;$('theme2').onclick=toggleTheme;
+function esc(s){const d=document.createElement('div');d.textContent=s;return d.innerHTML}
 
-function show(name){['main','setup'].forEach(n=>{const el=$(n);el.classList.toggle('hidden',n!==name)})}
-function hasAddr(){return store.get('city')&&store.get('street')&&store.get('house')}
-function goSetup(){$('city').value=store.get('city')||'';$('street').value=store.get('street')||'';$('house').value=store.get('house')||'';show('setup')}
-$('gear').onclick=goSetup;
-$('save').onclick=()=>{
-  const c=$('city').value.trim(),s=$('street').value.trim(),h=$('house').value.trim();
-  if(!c||!s||!h){alert('Заполни все три поля');return}
-  store.set('city',c);store.set('street',s);store.set('house',h);show('main')
-};
-window.onBack=()=>{if(!$('setup').classList.contains('hidden')&&hasAddr()){show('main');return true}return false};
-show(hasAddr()?'main':'setup');
-
+/* ---------- связь с сайтом ---------- */
 let pending={},seq=0;
 function onNative(id,payload){const cb=pending[id];delete pending[id];cb&&cb(JSON.parse(payload))}
-function nativeFetch(c,s){return new Promise(r=>{const id=++seq;pending[id]=r;Android.request(id,c,s)})}
+function nativeCall(method,pairs){return new Promise(r=>{const id=++seq;pending[id]=r;Android.request(id,method,JSON.stringify(pairs))})}
+async function api(method,pairs){
+  const r=await nativeCall(method,pairs||[]);
+  if(!r.ok)throw new Error(r.error);
+  try{return JSON.parse(r.data)}catch(e){throw new Error('Сайт ответил не так, как ожидалось: '+r.data.slice(0,200))}
+}
+function nowStr(){const d=new Date(),p=n=>String(n).padStart(2,'0');return p(d.getDate())+'.'+p(d.getMonth()+1)+'.'+d.getFullYear()+' '+p(d.getHours())+':'+p(d.getMinutes())}
+function toList(x){
+  if(x==null)return[];
+  if(Array.isArray(x))return x.map(v=>typeof v==='string'?v:(v&&(v.name||v.value||v.label||v.title))||'').filter(Boolean);
+  if(typeof x==='object'){const vs=Object.values(x);return vs.length&&vs.every(v=>typeof v==='string')?vs:Object.keys(x)}
+  if(typeof x==='string')return[x];return[]
+}
 
+/* ---------- экраны ---------- */
+function show(name){['main','setup'].forEach(n=>$(n).classList.toggle('hidden',n!==name))}
+function hasAddr(){return store.get('city')&&store.get('street')&&store.get('house')}
+$('gear').onclick=()=>{resetAll();show('setup')};
+window.onBack=()=>{if(!$('setup').classList.contains('hidden')&&hasAddr()){show('main');return true}return false};
+
+/* ---------- выбор адреса ---------- */
+const sel={city:'',street:'',house:''};
+let cities=null,streets=[],houses=[],ct=null;
+
+function msg(box,t){box.innerHTML='<div class="hint">'+esc(t)+'</div>'}
+function showSug(box,items,onPick){
+  box.innerHTML='';
+  items.slice(0,60).forEach(t=>{const d=document.createElement('div');d.className='it';d.textContent=t;
+    d.onclick=()=>{box.innerHTML='';onPick(t)};box.appendChild(d)});
+}
+function updSave(){$('save').disabled=!(sel.city&&sel.street&&sel.house)}
+function resetStreet(){sel.street='';streets=[];$('street').value='';$('street').disabled=true;$('street').placeholder='сначала выбери населённый пункт';$('sStreet').innerHTML='';resetHouse()}
+function resetHouse(){sel.house='';houses=[];$('house').value='';$('house').disabled=true;$('house').placeholder='сначала выбери улицу';$('sHouse').innerHTML='';updSave()}
+function resetAll(){sel.city='';$('city').value='';$('sCity').innerHTML='';resetStreet()}
+
+async function loadCities(){
+  for(const m of ['getCities','getCity','getCitys','getSettlements']){
+    try{const d=await api(m,[]);const l=toList(d.data);if(l.length>20)return l}catch(e){}
+  }
+  return [];
+}
+async function guessCities(q){
+  const name=q.charAt(0).toUpperCase()+q.slice(1);
+  const cand=[...new Set([q,'с. '+name,'м. '+name,'смт '+name,'смт. '+name,'с-ще '+name,'селище '+name,name])];
+  const res=await Promise.allSettled(cand.map(c=>api('getStreets',[['city',c]])));
+  return cand.filter((c,i)=>res[i].status==='fulfilled'&&toList(res[i].value.data).length>0);
+}
+async function findCities(q){
+  msg($('sCity'),'Ищу…');
+  try{
+    if(cities===null)cities=await loadCities();
+    let list;
+    if(cities.length){const ql=q.toLowerCase();list=cities.filter(c=>c.toLowerCase().includes(ql))}
+    else list=await guessCities(q);
+    if(!list.length){msg($('sCity'),'Ничего не найдено. Попробуй написать начало названия по-другому.');return}
+    showSug($('sCity'),list,pickCity);
+  }catch(e){msg($('sCity'),'Ошибка: '+e.message)}
+}
+$('city').oninput=()=>{
+  sel.city='';resetStreet();clearTimeout(ct);
+  const q=$('city').value.trim();
+  if(q.length<2){$('sCity').innerHTML='';return}
+  ct=setTimeout(()=>findCities(q),450);
+};
+async function pickCity(c){
+  sel.city=c;$('city').value=c;resetStreet();
+  msg($('sStreet'),'Загружаю улицы…');
+  try{
+    const d=await api('getStreets',[['city',c]]);
+    streets=toList(d.data);
+    if(!streets.length){msg($('sStreet'),'Улицы не найдены. Ответ сайта: '+JSON.stringify(d).slice(0,200));return}
+    $('street').disabled=false;$('street').placeholder='начни вводить улицу';
+    showStreets();
+  }catch(e){msg($('sStreet'),'Ошибка: '+e.message)}
+}
+function showStreets(){
+  const q=$('street').value.trim().toLowerCase();
+  const l=streets.filter(s=>s.toLowerCase().includes(q));
+  if(!l.length){msg($('sStreet'),'Такой улицы нет в списке сайта');return}
+  showSug($('sStreet'),l,pickStreet);
+}
+$('street').oninput=()=>{sel.street='';resetHouse();showStreets()};
+async function pickStreet(s){
+  sel.street=s;$('street').value=s;resetHouse();
+  msg($('sHouse'),'Загружаю дома…');
+  try{
+    const d=await api('getHomeNum',[['city',sel.city],['street',s],['updateFact',nowStr()]]);
+    houses=Object.keys(d.data||{}).sort((a,b)=>a.localeCompare(b,'ru',{numeric:true}));
+    if(!houses.length){msg($('sHouse'),'Дома не найдены. Ответ сайта: '+JSON.stringify(d).slice(0,200));return}
+    $('house').disabled=false;$('house').placeholder='начни вводить номер дома';
+    showHouses();
+  }catch(e){msg($('sHouse'),'Ошибка: '+e.message)}
+}
+function showHouses(){
+  const q=$('house').value.trim().toLowerCase();
+  const l=houses.filter(h=>h.toLowerCase().startsWith(q)||h.toLowerCase().includes(q));
+  if(!l.length){msg($('sHouse'),'Такого дома нет в списке сайта');return}
+  showSug($('sHouse'),l,h=>{sel.house=h;$('house').value=h;updSave()});
+}
+$('house').oninput=()=>{sel.house='';updSave();showHouses()};
+$('save').onclick=()=>{
+  store.set('city',sel.city);store.set('street',sel.street);store.set('house',sel.house);show('main')
+};
+show(hasAddr()?'main':'setup');
+
+/* ---------- график ---------- */
 const card=$('card');
-function esc(s){const d=document.createElement('div');d.textContent=s;return d.innerHTML}
 function fmt(i){const m=i*30;return m>=1440?'24:00':String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')}
 function slotsOf(h){const s=new Array(48).fill(0);
   const m={yes:[0,0],no:[1,1],first:[1,0],second:[0,1],maybe:[2,2],mfirst:[2,0],msecond:[0,2]};
@@ -79,10 +184,8 @@ function intervals(s){const r=[];let i=0;while(i<48){if(s[i]===0){i++;continue}l
 
 function render(data,house){
   const dd=data.data||{};
-  let hs=dd[house];
-  if(!hs){const kk=Object.keys(dd).find(k=>k.trim().toLowerCase()===house.trim().toLowerCase());if(kk)hs=dd[kk]}
-  if(!hs){const keys=Object.keys(dd);
-    throw new Error('Для этого адреса сайт не вернул данных. Проверь адрес в настройках (⚙).\n\nОтвет сайта: result='+data.result+(data.text?', '+data.text:'')+'; домов в ответе: '+keys.length+(keys.length?' ('+keys.slice(0,8).join(', ')+')':'')+'\n'+JSON.stringify(data).slice(0,250))}
+  const hs=dd[house];
+  if(!hs)throw new Error('Для этого адреса сайт не вернул данных. Открой настройки (⚙) и выбери адрес заново.\n\n'+JSON.stringify(data).slice(0,250));
   const g=(hs.sub_type_reason||[])[0];
   const fact=(data.fact&&data.fact.data)||{};
   let keys=Object.keys(fact).sort((a,b)=>a-b);
@@ -117,9 +220,11 @@ function render(data,house){
 
 $('go').onclick=async()=>{
   card.innerHTML='<div class="sub">Загружаю…</div>';
-  const r=await nativeFetch(store.get('city'),store.get('street'));
-  if(!r.ok){card.innerHTML='<div class="off">Не удалось получить график.<br>'+esc(r.error)+'</div>';return}
-  try{render(JSON.parse(r.data),store.get('house'))}
-  catch(e){card.innerHTML='<div class="off" style="white-space:pre-wrap;font-size:13px;word-break:break-word">Не удалось получить график.\n'+esc(e.message)+'</div>'}
+  try{
+    const d=await api('getHomeNum',[['city',store.get('city')],['street',store.get('street')],['updateFact',nowStr()]]);
+    render(d,store.get('house'));
+  }catch(e){
+    card.innerHTML='<div class="off" style="white-space:pre-wrap;font-size:13px;word-break:break-word">Не удалось получить график.\n'+esc(e.message)+'</div>';
+  }
 };
 </script></body></html>
