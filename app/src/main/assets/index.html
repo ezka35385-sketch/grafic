@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>grafic</title>
+<style>
+:root{--bg:#12141c;--card:#1c2030;--fg:#e8eaf2;--sub:#8b93ad;--btn:#4f7cff;--off:#ff5c6c;--maybe:#ffb84d;--on:#4cd694;--inp:#262b40}
+:root[data-theme=light]{--bg:#eef1f8;--card:#fff;--fg:#1b2033;--sub:#667090;--btn:#3b6cf5;--off:#e0314b;--maybe:#d98a00;--on:#1f9d62;--inp:#e6eaf5}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,sans-serif;min-height:100vh;padding:34px 16px 24px;display:flex;flex-direction:column}
+.hidden{display:none!important}
+header{display:flex;justify-content:space-between;align-items:center}
+h1{margin:0;font-size:24px}
+.ib{background:none;border:0;color:var(--fg);font-size:26px;padding:4px 8px}
+.big{margin:18px 0;padding:18px;border:0;border-radius:14px;background:var(--btn);color:#fff;font-size:18px;font-weight:700;width:100%}
+.big:active{opacity:.85}
+#card,.panel{flex:1;background:var(--card);border-radius:16px;padding:20px}
+#card{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+.status{font-size:26px;font-weight:800;white-space:pre-line;margin-bottom:8px}
+.day{align-self:stretch;text-align:left;margin-top:14px}
+.day h3{margin:0 0 6px;font-size:13px;color:var(--sub)}
+.row{font-size:19px;font-weight:700;margin:4px 0}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:10px}
+.upd{margin-top:18px;font-size:12px;color:var(--sub)}
+.on{color:var(--on)}.off{color:var(--off)}.maybe{color:var(--maybe)}.sub{color:var(--sub)}
+label{display:block;font-size:13px;color:var(--sub);margin:14px 0 6px}
+input{width:100%;padding:14px;border:0;border-radius:10px;background:var(--inp);color:var(--fg);font-size:16px}
+.hint{font-size:12px;color:var(--sub);margin-top:14px;line-height:1.4}
+</style></head><body>
+
+<div id="main" class="hidden" style="flex:1;display:flex;flex-direction:column">
+  <header><h1>grafic</h1><span><button class="ib" id="gear">&#9881;</button><button class="ib" id="theme">&#9680;</button></span></header>
+  <button class="big" id="go">Показать график</button>
+  <div id="card"><div class="sub">Нажми кнопку, чтобы узнать график</div></div>
+</div>
+
+<div id="setup" class="hidden" style="flex:1;display:flex;flex-direction:column">
+  <header><h1>grafic</h1><button class="ib" id="theme2">&#9680;</button></header>
+  <div class="panel" style="margin-top:18px">
+    <div style="font-size:18px;font-weight:700">Твой адрес</div>
+    <div class="hint">Вводится один раз и дальше нигде не показывается. Пиши так, как на сайте ДТЕК (dtek-oem.com.ua → «Графіки відключень»).</div>
+    <label>Населённый пункт</label><input id="city" placeholder="с. Піщана" autocomplete="off">
+    <label>Улица</label><input id="street" placeholder="пров. Кооперативний" autocomplete="off">
+    <label>Номер дома</label><input id="house" placeholder="14" autocomplete="off">
+  </div>
+  <button class="big" id="save">Сохранить</button>
+</div>
+
+<script>
+const $=id=>document.getElementById(id), root=document.documentElement;
+const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+root.dataset.theme=store.get('theme')||'dark';
+function toggleTheme(){root.dataset.theme=root.dataset.theme==='dark'?'light':'dark';store.set('theme',root.dataset.theme)}
+$('theme').onclick=toggleTheme;$('theme2').onclick=toggleTheme;
+
+function show(name){['main','setup'].forEach(n=>{const el=$(n);el.classList.toggle('hidden',n!==name)})}
+function hasAddr(){return store.get('city')&&store.get('street')&&store.get('house')}
+function goSetup(){$('city').value=store.get('city')||'';$('street').value=store.get('street')||'';$('house').value=store.get('house')||'';show('setup')}
+$('gear').onclick=goSetup;
+$('save').onclick=()=>{
+  const c=$('city').value.trim(),s=$('street').value.trim(),h=$('house').value.trim();
+  if(!c||!s||!h){alert('Заполни все три поля');return}
+  store.set('city',c);store.set('street',s);store.set('house',h);show('main')
+};
+window.onBack=()=>{if(!$('setup').classList.contains('hidden')&&hasAddr()){show('main');return true}return false};
+show(hasAddr()?'main':'setup');
+
+let pending={},seq=0;
+function onNative(id,payload){const cb=pending[id];delete pending[id];cb&&cb(JSON.parse(payload))}
+function nativeFetch(c,s){return new Promise(r=>{const id=++seq;pending[id]=r;Android.request(id,c,s)})}
+
+const card=$('card');
+function esc(s){const d=document.createElement('div');d.textContent=s;return d.innerHTML}
+function fmt(i){const m=i*30;return m>=1440?'24:00':String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')}
+function slotsOf(h){const s=new Array(48).fill(0);
+  const m={yes:[0,0],no:[1,1],first:[1,0],second:[0,1],maybe:[2,2],mfirst:[2,0],msecond:[0,2]};
+  for(const k in h){const i=(parseInt(k)-1)*2;if(!(i>=0&&i<48))continue;const p=m[h[k]]||[0,0];s[i]=p[0];s[i+1]=p[1]}return s}
+function intervals(s){const r=[];let i=0;while(i<48){if(s[i]===0){i++;continue}let j=i;while(j<48&&s[j]===s[i])j++;r.push([i,j,s[i]]);i=j}return r}
+
+function render(data,house){
+  const hs=(data.data||{})[house];
+  if(!hs)throw new Error('Для этого адреса сайт не вернул данных. Проверь адрес в настройках (⚙).');
+  const g=(hs.sub_type_reason||[])[0];
+  const fact=(data.fact&&data.fact.data)||{};
+  let keys=Object.keys(fact).sort((a,b)=>a-b);
+  const tk=String((data.fact&&data.fact.today)||'');
+  if(keys.includes(tk))keys=keys.slice(keys.indexOf(tk));
+  const days=[];
+  keys.slice(0,2).forEach((k,n)=>{
+    let grp=g?fact[k][g]:null;
+    if(!grp){const v=Object.values(fact[k]||{});grp=v[0]}
+    if(!grp)return;
+    const sl=slotsOf(grp);days.push({name:n===0?'Сегодня':'Завтра',iv:intervals(sl),sl});
+  });
+  let status='Данных о графике нет',color='sub';
+  if(days.length){
+    const sl=days[0].sl,now=new Date(),idx=now.getHours()*2+(now.getMinutes()>=30?1:0),cur=sl[idx];
+    if(cur===0){let nx=-1;for(let i=idx;i<48;i++)if(sl[i]!==0){nx=i;break}
+      status='Свет есть'+(nx>=0?'\nдо '+fmt(nx):'\nдо конца суток');color='on'}
+    else{let end=48;for(let i=idx;i<48;i++)if(sl[i]===0){end=i;break}
+      status=(cur===1?'Света нет':'Возможно нет света')+'\nдо '+fmt(end);color=cur===1?'off':'maybe'}
+  }
+  let h='<div class="status '+color+'">'+esc(status)+'</div>';
+  days.forEach(d=>{
+    h+='<div class="day"><h3>'+d.name+'</h3>';
+    if(!d.iv.length)h+='<div class="row on">Отключений нет</div>';
+    d.iv.forEach(([a,b,k])=>{const c=k===1?'off':'maybe';
+      h+='<div class="row"><span class="dot" style="background:var(--'+c+')"></span>'+fmt(a)+' – '+fmt(b)+(k===1?'':' (возможно)')+'</div>'});
+    h+='</div>';
+  });
+  const t=new Date();h+='<div class="upd">обновлено '+String(t.getHours()).padStart(2,'0')+':'+String(t.getMinutes()).padStart(2,'0')+'</div>';
+  card.innerHTML=h;
+}
+
+$('go').onclick=async()=>{
+  card.innerHTML='<div class="sub">Загружаю…</div>';
+  const r=await nativeFetch(store.get('city'),store.get('street'));
+  if(!r.ok){card.innerHTML='<div class="off">Не удалось получить график.<br>'+esc(r.error)+'</div>';return}
+  try{render(JSON.parse(r.data),store.get('house'))}
+  catch(e){card.innerHTML='<div class="off">Не удалось получить график.<br>'+esc(e.message)+'</div>'}
+};
+</script></body></html>
