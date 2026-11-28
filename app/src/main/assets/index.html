@@ -104,17 +104,20 @@ function resetStreet(){sel.street='';streets=[];$('street').value='';$('street')
 function resetHouse(){sel.house='';houses=[];$('house').value='';$('house').disabled=true;$('house').placeholder='сначала выбери улицу';$('sHouse').innerHTML='';updSave()}
 function resetAll(){sel.city='';$('city').value='';$('sCity').innerHTML='';resetStreet()}
 
+let allStreets=null;
 async function loadCities(){
-  for(const m of ['getCities','getCity','getCitys','getSettlements']){
-    try{const d=await api(m,[]);const l=toList(d.data);if(l.length>20)return l}catch(e){}
-  }
+  try{
+    const d=await api('getStreets',[]);
+    const st=d.streets||d.data;
+    if(st&&typeof st==='object'&&!Array.isArray(st)){allStreets=st;return Object.keys(st)}
+  }catch(e){}
   return [];
 }
 async function guessCities(q){
   const name=q.charAt(0).toUpperCase()+q.slice(1);
   const cand=[...new Set([q,'с. '+name,'м. '+name,'смт '+name,'смт. '+name,'с-ще '+name,'селище '+name,name])];
   const res=await Promise.allSettled(cand.map(c=>api('getStreets',[['city',c]])));
-  return cand.filter((c,i)=>res[i].status==='fulfilled'&&toList(res[i].value.data).length>0);
+  return cand.filter((c,i)=>res[i].status==='fulfilled'&&toList(res[i].value.streets||res[i].value.data).length>0);
 }
 async function findCities(q){
   msg($('sCity'),'Ищу…');
@@ -137,9 +140,13 @@ async function pickCity(c){
   sel.city=c;$('city').value=c;resetStreet();
   msg($('sStreet'),'Загружаю улицы…');
   try{
-    const d=await api('getStreets',[['city',c]]);
-    streets=toList(d.data);
-    if(!streets.length){msg($('sStreet'),'Улицы не найдены. Ответ сайта: '+JSON.stringify(d).slice(0,200));return}
+    if(allStreets&&allStreets[c]){streets=toList(allStreets[c])}
+    else{
+      const d=await api('getStreets',[['city',c]]);
+      const st=d.streets||d.data;
+      streets=toList(st&&st[c]!==undefined?st[c]:st);
+    }
+    if(!streets.length){msg($('sStreet'),'Улицы не найдены.');return}
     $('street').disabled=false;$('street').placeholder='начни вводить улицу';
     showStreets();
   }catch(e){msg($('sStreet'),'Ошибка: '+e.message)}
