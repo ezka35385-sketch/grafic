@@ -78,8 +78,11 @@ function slotsOf(h){const s=new Array(48).fill(0);
 function intervals(s){const r=[];let i=0;while(i<48){if(s[i]===0){i++;continue}let j=i;while(j<48&&s[j]===s[i])j++;r.push([i,j,s[i]]);i=j}return r}
 
 function render(data,house){
-  const hs=(data.data||{})[house];
-  if(!hs)throw new Error('Для этого адреса сайт не вернул данных. Проверь адрес в настройках (⚙).');
+  const dd=data.data||{};
+  let hs=dd[house];
+  if(!hs){const kk=Object.keys(dd).find(k=>k.trim().toLowerCase()===house.trim().toLowerCase());if(kk)hs=dd[kk]}
+  if(!hs){const keys=Object.keys(dd);
+    throw new Error('Для этого адреса сайт не вернул данных. Проверь адрес в настройках (⚙).\n\nОтвет сайта: result='+data.result+(data.text?', '+data.text:'')+'; домов в ответе: '+keys.length+(keys.length?' ('+keys.slice(0,8).join(', ')+')':'')+'\n'+JSON.stringify(data).slice(0,250))}
   const g=(hs.sub_type_reason||[])[0];
   const fact=(data.fact&&data.fact.data)||{};
   let keys=Object.keys(fact).sort((a,b)=>a-b);
@@ -117,6 +120,6 @@ $('go').onclick=async()=>{
   const r=await nativeFetch(store.get('city'),store.get('street'));
   if(!r.ok){card.innerHTML='<div class="off">Не удалось получить график.<br>'+esc(r.error)+'</div>';return}
   try{render(JSON.parse(r.data),store.get('house'))}
-  catch(e){card.innerHTML='<div class="off">Не удалось получить график.<br>'+esc(e.message)+'</div>'}
+  catch(e){card.innerHTML='<div class="off" style="white-space:pre-wrap;font-size:13px;word-break:break-word">Не удалось получить график.\n'+esc(e.message)+'</div>'}
 };
 </script></body></html>
